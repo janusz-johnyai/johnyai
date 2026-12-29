@@ -377,3 +377,17 @@ with st.sidebar:
             else:
                 st.caption("Brak pytań w wybranym okresie.")
 
+# === DODATEK 4.0: OPTYMALIZACJA POD TELEFON (MOBILE VIEW) ===
+mobile_css = (
+    "<style>"
+    "[data-testid='stToolbarActions'] { display: none !important; }"
+    "@media (max-width: 768px) {"
+    "[data-testid='stMainBlockContainer'] { padding: 0.85rem 0.75rem !important; margin: 0.35rem !important; border-radius: 22px !important; }"
+    "[data-testid='stVerticalBlockBorderWrapper'] { padding: 0.5rem 0.75rem !important; border-radius: 20px !important; }"
+    "[data-testid='stChatMessage'] { max-width: 94% !important; padding: 0.85rem 1rem !important; border-radius: 24px !important; margin-bottom: 1.1rem !important; gap: 0.55rem !important; }"
+    "[data-testid='stChatMessage'] p { font-size: 0.96rem !important; line-height: 1.45 !important; }"
+    "[data-testid='stChatInput'] > div { border-radius: 24px !important; }"
+    "}"
+    "</style>"
+)
+st.markdown(mobile_css, unsafe_allow_html=True)
