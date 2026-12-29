@@ -248,7 +248,11 @@ if prompt_do_wyslania:
             with st.spinner("JOHNY myśli..."):
                 import time
                 odpowiedz = None
-                for proba in range(3):
+                            with st.spinner("JOHNY myśli..."):
+                import time
+                odpowiedz = None
+                modele_do_uzycia = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]
+                for model_nazwa in modele_do_uzycia:
                     try:
                         client = genai.Client(api_key=api_key)
                         historia = [
@@ -260,7 +264,35 @@ if prompt_do_wyslania:
                         ]
                         pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]}"
                         response = client.models.generate_content(
-                            model="gemini-3.5-flash-lite",
+                            model=model_nazwa,
+                            contents=historia,
+                            config=types.GenerateContentConfig(
+                                system_instruction=pelna_instrukcja,
+                                temperature=0.55,
+                            ),
+                        )
+                        odpowiedz = response.text
+                        break
+                    except Exception as e:
+                        ostatni_blad = str(e)
+                        time.sleep(1)
+                if not odpowiedz:
+                    odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
+            st.markdown(odpowiedz)
+        aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
+
+                    try:
+                        client = genai.Client(api_key=api_key)
+                        historia = [
+                            types.Content(
+                                role="user" if m["role"] == "user" else "model",
+                                parts=[types.Part.from_text(text=m["content"])],
+                            )
+                            for m in aktualne_wiadomosci
+                        ]
+                        pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]}"
+                        response = client.models.generate_content(
+                            model="gemini-3.5-flash",
                             contents=historia,
                             config=types.GenerateContentConfig(
                                 system_instruction=pelna_instrukcja,
