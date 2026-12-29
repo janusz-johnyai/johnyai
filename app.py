@@ -278,3 +278,104 @@ if prompt_do_wyslania:
                             odpowiedz = f"❌ Chwilowy problem z serwerem Google ({e}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
+        # === DODATEK 3.0: DZIAŁAJĄCY SAMOUCZEK + AUTOMATYCZNE STATYSTYKI.JSON ===
+import json
+from datetime import datetime, timedelta
+
+PLIK_STATYSTYK = "statystyki.json"
+
+def wczytaj_statystyki():
+    if not os.path.exists(PLIK_STATYSTYK):
+        startowe = {"wizyty": [], "zapytania": []}
+        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
+            json.dump(startowe, f, ensure_ascii=False, indent=2)
+        return startowe
+    try:
+        with open(PLIK_STATYSTYK, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"wizyty": [], "zapytania": []}
+
+def zapisz_statystyki(dane):
+    try:
+        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+stats = wczytaj_statystyki()
+teraz_iso = datetime.now().isoformat()
+
+if "odnotowano_wizyte" not in st.session_state:
+    st.session_state.odnotowano_wizyte = True
+    stats["wizyty"].append(teraz_iso)
+    zapisz_statystyki(stats)
+
+if prompt_do_wyslania:
+    stats["zapytania"].append({"czas": teraz_iso, "tryb": wybrany_tryb})
+    zapisz_statystyki(stats)
+
+if "samouczek_etap" not in st.session_state:
+    st.session_state.samouczek_etap = 0
+KROKI_SAMOUCZKA = {
+    1: ("🎛️ Krok 1 z 3: Wybierz swój świat", "Po lewej stronie masz **5 kolorowych trybów** (Połączony, Formuła 1, Książki, Filmy, Muzyka). Każdy ma własny wygląd i osobną historię rozmowy!"),
+    2: ("🎙️ Krok 2 z 3: Ustaw styl i podpowiedzi", "W panelu bocznym zmienisz **Styl odpowiedzi JOHNY'ego**, a na środku wylosujesz **niepowtarzające się pomysły**."),
+    3: ("💬 Krok 3 z 3: Pytaj o wszystko!", "Wpisz dowolne pytanie na dole ekranu albo kliknij **🎲 Zaskocz mnie** w trybie Połączonym. Miłej zabawy!"),
+}
+
+if st.session_state.samouczek_etap == 0:
+    with st.container(border=True):
+        st.markdown("### 👋 Pierwszy raz w JOHNY AI?")
+        st.write("Zobacz szybki samouczek w 15 sekund, żeby poznać wszystkie funkcje!")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("🚀 Pokaż samouczek", key="tut_start_btn", use_container_width=True):
+                st.session_state.samouczek_etap = 1
+                st.rerun()
+        with c2:
+            if st.button("⏭️ Pomiń", key="tut_skip_btn", use_container_width=True):
+                st.session_state.samouczek_etap = -1
+                st.rerun()
+
+elif st.session_state.samouczek_etap in (1, 2, 3):
+    etap = st.session_state.samouczek_etap
+    tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
+    with st.container(border=True):
+        st.subheader(tytul_k)
+        st.write(opis_k)
+        b1, b2 = st.columns(2)
+        with b1:
+            napis_dalej = "Dalej ➡️" if etap < 3 else "🎉 Zaczynamy!"
+            if st.button(napis_dalej, key=f"tut_next_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = etap + 1 if etap < 3 else -1
+                st.rerun()
+        with b2:
+            if st.button("⏭️ Pomiń samouczek", key=f"tut_abort_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = -1
+                st.rerun()
+
+with st.sidebar:
+    st.divider()
+    with st.expander("📊 Raporty (Tylko Admin)"):
+        pin = st.text_input("Podaj PIN admina:", type="password", key="admin_pin_box")
+        if pin == "1234":
+            okres = st.radio("Zakres raportu:", ["Tygodniowy (7 dni)", "Miesięczny (30 dni)", "Roczny (365 dni)"], key="raport_okres")
+            dni = 7 if "7" in okres else (30 if "30" in okres else 365)
+            granica = datetime.now() - timedelta(days=dni)
+
+            wizyty_okres = [w for w in stats["wizyty"] if datetime.fromisoformat(w) >= granica]
+            zapytania_okres = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica]
+
+            st.metric("👥 Liczba wejść", len(wizyty_okres))
+            st.metric("💬 Wysłane pytania", len(zapytania_okres))
+
+            if zapytania_okres:
+                zliczone = {}
+                for z in zapytania_okres:
+                    zliczone[z["tryb"]] = zliczone.get(z["tryb"], 0) + 1
+                najpopularniejszy = max(zliczone, key=zliczone.get)
+                st.success(f"🏆 Top kategoria: **{najpopularniejszy}** ({zliczone[najpopularniejszy]})")
+                st.bar_chart(zliczone)
+            else:
+                st.caption("Brak pytań w wybranym okresie.")
+
