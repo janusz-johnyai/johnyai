@@ -7,7 +7,7 @@ from google.genai import types
 
 load_dotenv()
 
-st.set_page_config(page_title="JOHNY AI", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="JOHNY AI", page_icon="ikona.jpg", layout="wide")
 
 WZOR_GWIAZDKI = "url(\"data:image/svg+xml,%3Csvg xmlns='http://w3.org' width='90' height='90' viewBox='0 0 90 90'%3E%3Cpath d='M20 8 L22 18 L32 20 L22 22 L20 32 L18 22 L8 20 L18 18 Z' fill='%23FFD700' fill-opacity='0.14'/%3E%3Ccircle cx='65' cy='60' r='3' fill='%23FFD700' fill-opacity='0.16'/%3E%3C/svg%3E\")"
 WZOR_SZACHOWNICA = "url(\"data:image/svg+xml,%3Csvg xmlns='http://w3.org' width='80' height='80' viewBox='0 0 80 80'%3E%3Crect x='0' y='0' width='40' height='40' fill='%23E10600' fill-opacity='0.11'/%3E%3Crect x='40' y='40' width='40' height='40' fill='%23E10600' fill-opacity='0.11'/%3E%3C/svg%3E\")"
@@ -127,19 +127,17 @@ def odswiez_sugestie(tryb_nazwa):
     st.session_state.aktywne_sugestie[tryb_nazwa] = nowe
     st.session_state.zuzyte_sugestie[tryb_nazwa].extend(nowe)
 
+import base64
+with open("ikona.jpg", "rb") as f:
+    ikona_b64 = base64.b64encode(f.read()).decode()
+
 LOGO_HTML = (
     "<div style='display:flex;align-items:center;gap:14px;padding:6px 4px 14px 4px;'>"
-    "<svg width='52' height='52' viewBox='0 0 64 64' xmlns='http://w3.org'>"
-    "<defs><linearGradient id='jg' x1='0' y1='0' x2='1' y2='1'>"
-    "<stop offset='0%' stop-color='#FF9E00'/><stop offset='100%' stop-color='#FF4500'/>"
-    "</linearGradient></defs>"
-    "<rect x='3' y='3' width='58' height='58' rx='18' fill='#1A1109' stroke='#FF6B00' stroke-width='3'/>"
-    "<path d='M37 14 V38 C37 46 31 50 24 50 C18 50 14 46 14 41' fill='none' stroke='url(#jg)' stroke-width='6.5' stroke-linecap='round'/>"
-    "<polygon points='46,13 48,19 54,21 48,23 46,29 44,23 38,21 44,19' fill='#FFD700'/>"
-    "</svg>"
+    f"<img src='data:image/jpeg;base64,{ikona_b64}' style='width:54px;height:54px;border-radius:16px;box-shadow:0 0 16px rgba(255,107,0,0.6);'/>"
     "<span style='font-size:2.4rem;font-weight:900;letter-spacing:3px;color:#FF6B00 !important;text-shadow:0 0 18px rgba(255,107,0,0.65);line-height:1;'>JOHNY</span>"
     "</div>"
 )
+
 
 with st.sidebar:
     st.markdown(LOGO_HTML, unsafe_allow_html=True)
@@ -241,7 +239,7 @@ if prompt_do_wyslania:
     with st.chat_message("user"):
         st.markdown(prompt_do_wyslania)
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar="ikona2.jpg"):
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             odpowiedz = "⚠️ Brakuje pliku `.env` z kluczem `GEMINI_API_KEY` w folderze `Moje AI`!"
