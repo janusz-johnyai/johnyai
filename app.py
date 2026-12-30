@@ -386,3 +386,126 @@ if prompt_do_wyslania:
                     odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
+# === DODATEK 5.0: KONTA UŻYTKOWNIKÓW + RAPORTY Z ODDZIELENIEM ADMINA ===
+import hashlib
+
+ADMIN_LOGIN = "janusz"  # Wpisz tu swój login admina (małymi literami)
+PLIK_KONT = "konta.json"
+
+def zahaszuj(haslo: str) -> str:
+    return hashlib.sha256(haslo.encode("utf-8")).hexdigest()
+
+def wczytaj_konta():
+    if os.path.exists(PLIK_KONT):
+        try:
+            with open(PLIK_KONT, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def zapisz_konta(dane):
+    try:
+        with open(PLIK_KONT, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+if "zalogowany_user" not in st.session_state:
+    st.session_state.zalogowany_user = None
+
+konta = wczytaj_konta()
+
+with st.sidebar:
+    st.divider()
+    with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
+        if st.session_state.zalogowany_user:
+            u = st.session_state.zalogowany_user
+            odznaka = "👑 (Admin)" if u == ADMIN_LOGIN else ""
+            st.success(f"Zalogowany: **{u}** {odznaka}")
+            if st.button("🚪 Wyloguj się", key="logout_btn", use_container_width=True):
+                st.session_state.zalogowany_user = None
+                st.session_state.historie_trybow = {t: [] for t in TRYBY}
+                st.rerun()
+        else:
+            akcja = st.radio("Wybierz:", ["Logowanie", "Rejestracja"], horizontal=True, key="auth_mode")
+            login = st.text_input("Login:", key="auth_login").strip().lower()
+            haslo = st.text_input("Hasło:", type="password", key="auth_pass")
+            if st.button("🚀 Zatwierdź", key="auth_submit", use_container_width=True):
+                if not login or not haslo:
+                    st.warning("Wpisz login i hasło!")
+                elif akcja == "Rejestracja":
+                    if login in konta:
+                        st.error("Taki login jest już zajęty!")
+                    else:
+                        konta[login] = {"haslo": zahaszuj(haslo), "historie": {t: [] for t in TRYBY}}
+                        zapisz_konta(konta)
+                        st.session_state.zalogowany_user = login
+                        st.session_state.historie_trybow = konta[login]["historie"]
+                        st.rerun()
+                else:
+                    if login in konta and konta[login]["haslo"] == zahaszuj(haslo):
+                        st.session_state.zalogowany_user = login
+                        st.session_state.historie_trybow = konta[login].get("historie", {t: [] for t in TRYBY})
+                        st.rerun()
+                    else:
+                        st.error("Błędny login lub hasło!")
+# Zapis historii aktualnie zalogowanego konta
+if st.session_state.zalogowany_user:
+    u = st.session_state.zalogowany_user
+    if u in konta and konta[u].get("historie") != st.session_state.historie_trybow:
+        konta[u]["historie"] = st.session_state.historie_trybow
+        zapisz_konta(konta)
+
+# Odnotowanie wejścia zalogowanego konta w statystykach
+if "logowania_kont" not in stats:
+    stats["logowania_kont"] = []
+if st.session_state.zalogowany_user:
+    klucz_sesji = f"odnotowano_konto_{st.session_state.zalogowany_user}"
+    if klucz_sesji not in st.session_state:
+        st.session_state[klucz_sesji] = True
+        stats["logowania_kont"].append({"czas": datetime.now().isoformat(), "user": st.session_state.zalogowany_user})
+        zapisz_statystyki(stats)
+
+# Dopisanie autora pytania do ostatniego wpisu w statystykach
+if prompt_do_wyslania and stats["zapytania"]:
+    stats["zapytania"][-1]["user"] = st.session_state.zalogowany_user or "gosc"
+    zapisz_statystyki(stats)
+
+# Rozszerzony panel Raportów (widoczny od razu po zalogowaniu jako ADMIN_LOGIN)
+if st.session_state.zalogowany_user == ADMIN_LOGIN:
+    with st.sidebar:
+        st.divider()
+        with st.expander("👑 Raporty Szczegółowe (Admin)", expanded=True):
+            okres_pro = st.radio("Okres:", ["7 dni", "30 dni", "365 dni"], horizontal=True, key="raport_pro_okres")
+            dni_pro = 7 if "7" in okres_pro else (30 if "30" in okres_pro else 365)
+            granica_pro = datetime.now() - timedelta(days=dni_pro)
+
+            # 1. Statystyki INNYCH użytkowników (bez Twojego konta admina)
+            logi_inni = [x for x in stats.get("logowania_kont", []) if datetime.fromisoformat(x["czas"]) >= granica_pro and x.get("user") != ADMIN_LOGIN]
+            unikalne_konta = set(x["user"] for x in logi_inni)
+            pytania_inni = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") != ADMIN_LOGIN]
+
+            st.caption("👥 Pozostali użytkownicy (bez Ciebie):")
+            c1, c2 = st.columns(2)
+            c1.metric("🧑‍💻 Wchodzące konta", len(unikalne_konta))
+            c2.metric("💬 Ich pytania", len(pytania_inni))
+
+            if pytania_inni:
+                zliczone_inni = {}
+                for z in pytania_inni:
+                    zliczone_inni[z["tryb"]] = zliczone_inni.get(z["tryb"], 0) + 1
+                top_inni = max(zliczone_inni, key=zliczone_inni.get)
+                st.info(f"🏆 Top tryb innych: **{top_inni}** ({zliczone_inni[top_inni]})")
+                st.bar_chart(zliczone_inni)
+
+            # 2. Oddzielna sekcja tylko z Twojego konta admina
+            st.divider()
+            pytania_admin = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") == ADMIN_LOGIN]
+            st.caption(f"👑 Twoje konto ({ADMIN_LOGIN}):")
+            st.metric("💬 Twoje pytania", len(pytania_admin))
+            if pytania_admin:
+                zliczone_adm = {}
+                for z in pytania_admin:
+                    zliczone_adm[z["tryb"]] = zliczone_adm.get(z["tryb"], 0) + 1
+                st.bar_chart(zliczone_adm)
