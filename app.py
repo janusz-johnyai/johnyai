@@ -403,6 +403,35 @@ if prompt_do_wyslania:
                     odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
+        import hashlib
+
+ADMIN_LOGIN = "janusz"
+PLIK_KONT = "konta.json"
+
+def zahaszuj(haslo: str) -> str:
+    return hashlib.sha256(haslo.encode("utf-8")).hexdigest()
+
+def wczytaj_konta():
+    if os.path.exists(PLIK_KONT):
+        try:
+            with open(PLIK_KONT, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def zapisz_konta(dane):
+    try:
+        with open(PLIK_KONT, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+if "zalogowany_user" not in st.session_state:
+    st.session_state.zalogowany_user = None
+
+konta = wczytaj_konta()
+
         
 # === DODATEK 5.0: KONTA UŻYTKOWNIKÓW + RAPORTY Z ODDZIELENIEM ADMINA ===
 import hashlib
