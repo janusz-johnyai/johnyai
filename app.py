@@ -1,5 +1,9 @@
 import os
+import json
+import time
+import base64
 import random
+from datetime import datetime, timedelta
 import streamlit as st
 from dotenv import load_dotenv
 from google import genai
@@ -115,6 +119,8 @@ if "aktywne_sugestie" not in st.session_state:
     st.session_state.aktywne_sugestie = {t: random.sample(TRYBY[t]["sugestie"], 3) for t in TRYBY}
 if "wybrany_tryb" not in st.session_state:
     st.session_state.wybrany_tryb = "Połączony"
+if "samouczek_etap" not in st.session_state:
+    st.session_state.samouczek_etap = 0
 
 def odswiez_sugestie(tryb_nazwa):
     wszystkie = TRYBY[tryb_nazwa]["sugestie"]
@@ -127,17 +133,49 @@ def odswiez_sugestie(tryb_nazwa):
     st.session_state.aktywne_sugestie[tryb_nazwa] = nowe
     st.session_state.zuzyte_sugestie[tryb_nazwa].extend(nowe)
 
-import base64
-with open("ikona.jpg", "rb") as f:
-    ikona_b64 = base64.b64encode(f.read()).decode()
+PLIK_STATYSTYK = "statystyki.json"
+
+def wczytaj_statystyki():
+    if not os.path.exists(PLIK_STATYSTYK):
+        startowe = {"wizyty": [], "zapytania": []}
+        try:
+            with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
+                json.dump(startowe, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        return startowe
+    try:
+        with open(PLIK_STATYSTYK, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"wizyty": [], "zapytania": []}
+
+def zapisz_statystyki(dane):
+    try:
+        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+stats = wczytaj_statystyki()
+if "odnotowano_wizyte" not in st.session_state:
+    st.session_state.odnotowano_wizyte = True
+    stats["wizyty"].append(datetime.now().isoformat())
+    zapisz_statystyki(stats)
+
+if os.path.exists("ikona.jpg"):
+    with open("ikona.jpg", "rb") as f:
+        ikona_b64 = base64.b64encode(f.read()).decode()
+    IKONA_TAG = f"<img src='data:image/jpeg;base64,{ikona_b64}' style='width:54px;height:54px;border-radius:16px;box-shadow:0 0 16px rgba(255,107,0,0.6);'/>"
+else:
+    IKONA_TAG = "<span style='font-size:2.4rem;'>⚡</span>"
 
 LOGO_HTML = (
     "<div style='display:flex;align-items:center;gap:14px;padding:6px 4px 14px 4px;'>"
-    f"<img src='data:image/jpeg;base64,{ikona_b64}' style='width:54px;height:54px;border-radius:16px;box-shadow:0 0 16px rgba(255,107,0,0.6);'/>"
+    f"{IKONA_TAG}"
     "<span style='font-size:2.4rem;font-weight:900;letter-spacing:3px;color:#FF6B00 !important;text-shadow:0 0 18px rgba(255,107,0,0.65);line-height:1;'>JOHNY</span>"
     "</div>"
 )
-
 
 with st.sidebar:
     st.markdown(LOGO_HTML, unsafe_allow_html=True)
@@ -158,11 +196,34 @@ with st.sidebar:
         odswiez_sugestie(st.session_state.wybrany_tryb)
         st.rerun()
 
+    st.divider()
+    with st.expander("📊 Raporty (Tylko Admin)"):
+        pin = st.text_input("Podaj PIN admina:", type="password", key="admin_pin_box")
+        if pin == "1234":
+            okres = st.radio("Zakres raportu:", ["Tygodniowy (7 dni)", "Miesięczny (30 dni)", "Roczny (365 dni)"], key="raport_okres")
+            dni = 7 if "7" in okres else (30 if "30" in okres else 365)
+            granica = datetime.now() - timedelta(days=dni)
+            wizyty_okres = [w for w in stats["wizyty"] if datetime.fromisoformat(w) >= granica]
+            zapytania_okres = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica]
+            st.metric("👥 Liczba wejść", len(wizyty_okres))
+            st.metric("💬 Wysłane pytania", len(zapytania_okres))
+            if zapytania_okres:
+                zliczone = {}
+                for z in zapytania_okres:
+                    zliczone[z["tryb"]] = zliczone.get(z["tryb"], 0) + 1
+                najpopularniejszy = max(zliczone, key=zliczone.get)
+                st.success(f"🏆 Top kategoria: **{najpopularniejszy}** ({zliczone[najpopularniejszy]})")
+                st.bar_chart(zliczone)
+            else:
+                st.caption("Brak pytań w wybranym okresie.")
 wybrany_tryb = st.session_state.wybrany_tryb
 styl = TRYBY[wybrany_tryb]
 aktualne_wiadomosci = st.session_state.historie_trybow[wybrany_tryb]
+awatar_bota = "ikona2.jpg" if os.path.exists("ikona2.jpg") else None
+
 css = (
     "<style>"
+    "[data-testid='stToolbarActions'] { display: none !important; }"
     f".stApp, [data-testid='stAppViewContainer'] {{ background-color: {styl['bg']} !important; background-image: {styl['wzor']} !important; background-repeat: repeat !important; color: {styl['text']} !important; }}"
     f"[data-testid='stBottom'], [data-testid='stBottom'] > div, header[data-testid='stHeader'] {{ background-color: {styl['bg']} !important; }}"
     f"[data-testid='stSidebar'] {{ background-color: {styl['sidebar']} !important; border-right: 1.5px solid {styl['accent']}44; }}"
@@ -189,20 +250,58 @@ css = (
     ".main .stButton>button:hover p { color: #000000 !important; }"
     f"[data-testid='stChatMessage'] {{ position: relative !important; max-width: 76% !important; border: 2.5px solid {styl['accent']} !important; border-radius: 36px !important; padding: 1.2rem 1.6rem !important; margin-bottom: 1.5rem !important; overflow: visible !important; box-shadow: 0 0 22px {styl['accent']}44, 0 8px 24px rgba(0,0,0,0.45) !important; }}"
     f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarAssistant']) {{ margin-right: auto !important; border-bottom-left-radius: 8px !important; background-color: {styl['card_bg']} !important; }}"
-    f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarAssistant'])::after {{ content: ''; position: absolute; bottom: -12px; left: 26px; width: 0; height: 0; border-top: 14px solid {styl['card_bg']}; border-right: 16px solid transparent; }}"
-    f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarAssistant'])::before {{ content: ''; position: absolute; bottom: -16px; left: 23px; width: 0; height: 0; border-top: 17px solid {styl['accent']}; border-right: 20px solid transparent; }}"
     f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarUser']) {{ margin-left: auto !important; flex-direction: row-reverse !important; border-bottom-right-radius: 8px !important; background-color: {styl['sidebar']} !important; }}"
-    f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarUser'])::after {{ content: ''; position: absolute; bottom: -12px; right: 26px; width: 0; height: 0; border-top: 14px solid {styl['sidebar']}; border-left: 16px solid transparent; }}"
-    f"[data-testid='stChatMessage']:has([data-testid='stChatMessageAvatarUser'])::before {{ content: ''; position: absolute; bottom: -16px; right: 23px; width: 0; height: 0; border-top: 17px solid {styl['accent']}; border-left: 20px solid transparent; }}"
     "[data-testid='stChatInput'] { border: none !important; background: transparent !important; box-shadow: none !important; padding: 4px !important; }"
     f"[data-testid='stChatInput'] > div {{ border: 2.5px solid {styl['accent']} !important; border-radius: 30px !important; background-color: {styl['card_bg']} !important; box-shadow: 0 0 24px {styl['accent']}55 !important; overflow: hidden !important; }}"
+    "@media (max-width: 768px) {"
+    "[data-testid='stMainBlockContainer'] { padding: 0.85rem 0.75rem !important; margin: 0.35rem !important; border-radius: 22px !important; }"
+    "[data-testid='stVerticalBlockBorderWrapper'] { padding: 0.5rem 0.75rem !important; border-radius: 20px !important; }"
+    "[data-testid='stChatMessage'] { max-width: 94% !important; padding: 0.85rem 1rem !important; border-radius: 24px !important; margin-bottom: 1.1rem !important; gap: 0.55rem !important; }"
+    "[data-testid='stChatMessage'] p { font-size: 0.96rem !important; line-height: 1.45 !important; }"
+    "[data-testid='stChatInput'] > div { border-radius: 24px !important; }"
+    "}"
     "</style>"
 )
 st.markdown(css, unsafe_allow_html=True)
-
 with st.container(border=True):
     st.title(f"{styl['icon']}  {wybrany_tryb}")
     st.caption(styl["opis"])
+
+KROKI_SAMOUCZKA = {
+    1: ("🎛️ Krok 1 z 3: Wybierz swój świat", "Po lewej stronie masz **5 kolorowych trybów** (Połączony, Formuła 1, Książki, Filmy, Muzyka). Każdy ma własny wygląd i osobną historię rozmowy!"),
+    2: ("🎙️ Krok 2 z 3: Ustaw styl i podpowiedzi", "W panelu bocznym zmienisz **Styl odpowiedzi JOHNY'ego**, a na środku wylosujesz **niepowtarzające się pomysły**."),
+    3: ("💬 Krok 3 z 3: Pytaj o wszystko!", "Wpisz dowolne pytanie na dole ekranu albo kliknij **🎲 Zaskocz mnie** w trybie Połączonym. Miłej zabawy!"),
+}
+
+if st.session_state.samouczek_etap == 0:
+    with st.container(border=True):
+        st.markdown("### 👋 Pierwszy raz w JOHNY AI?")
+        st.write("Zobacz szybki samouczek w 15 sekund, żeby poznać wszystkie funkcje!")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("🚀 Pokaż samouczek", key="tut_start_btn", use_container_width=True):
+                st.session_state.samouczek_etap = 1
+                st.rerun()
+        with c2:
+            if st.button("⏭️ Pomiń", key="tut_skip_btn", use_container_width=True):
+                st.session_state.samouczek_etap = -1
+                st.rerun()
+elif st.session_state.samouczek_etap in (1, 2, 3):
+    etap = st.session_state.samouczek_etap
+    tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
+    with st.container(border=True):
+        st.subheader(tytul_k)
+        st.write(opis_k)
+        b1, b2 = st.columns(2)
+        with b1:
+            napis_dalej = "Dalej ➡️" if etap < 3 else "🎉 Zaczynamy!"
+            if st.button(napis_dalej, key=f"tut_next_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = etap + 1 if etap < 3 else -1
+                st.rerun()
+        with b2:
+            if st.button("⏭️ Pomiń samouczek", key=f"tut_abort_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = -1
+                st.rerun()
 
 prompt_do_wyslania = None
 
@@ -228,30 +327,37 @@ if not aktualne_wiadomosci:
                 odswiez_sugestie(wybrany_tryb)
 
 for msg in aktualne_wiadomosci:
-    with st.chat_message(msg["role"]):
+    aw = awatar_bota if msg["role"] == "assistant" else None
+    with st.chat_message(msg["role"], avatar=aw):
         st.markdown(msg["content"])
 
 wpisany_tekst = st.chat_input(styl["placeholder"])
 if wpisany_tekst:
     prompt_do_wyslania = wpisany_tekst
+
 if prompt_do_wyslania:
+    stats["zapytania"].append({"czas": datetime.now().isoformat(), "tryb": wybrany_tryb})
+    zapisz_statystyki(stats)
+
     aktualne_wiadomosci.append({"role": "user", "content": prompt_do_wyslania})
     with st.chat_message("user"):
         st.markdown(prompt_do_wyslania)
 
-    with st.chat_message("assistant", avatar="ikona2.jpg"):
+    with st.chat_message("assistant", avatar=awatar_bota):
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
-            odpowiedz = "⚠️ Brakuje pliku `.env` z kluczem `GEMINI_API_KEY` w folderze `Moje AI`!"
+            odpowiedz = "⚠️ Brakuje pliku `.env` z kluczem `GEMINI_API_KEY`!"
             st.error(odpowiedz)
         else:
             with st.spinner("JOHNY myśli..."):
-                import time
                 odpowiedz = None
-                with st.spinner("JOHNY myśli..."):
-                    import time
-                odpowiedz = None
+                ostatni_blad = ""
                 modele_do_uzycia = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]
+                zasada_jezykowa = (
+                    " Zawsze pisz perfekcyjną, poprawną polszczyzną bez literówek i dokładnie sprawdzaj pisownię "
+                    "nazwisk, tytułów i zespołów. Jeśli użytkownik zrobi literówkę w swoim pytaniu, "
+                    "bezbłędnie domyśl się, o co chodzi, bez wytykania błędu."
+                )
                 for model_nazwa in modele_do_uzycia:
                     try:
                         client = genai.Client(api_key=api_key)
@@ -262,7 +368,7 @@ if prompt_do_wyslania:
                             )
                             for m in aktualne_wiadomosci
                         ]
-                        pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]}"
+                        pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]} {zasada_jezykowa}"
                         response = client.models.generate_content(
                             model=model_nazwa,
                             contents=historia,
@@ -280,146 +386,3 @@ if prompt_do_wyslania:
                     odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
-
-                    try:
-                        client = genai.Client(api_key=api_key)
-                        historia = [
-                            types.Content(
-                                role="user" if m["role"] == "user" else "model",
-                                parts=[types.Part.from_text(text=m["content"])],
-                            )
-                            for m in aktualne_wiadomosci
-                        ]
-                        pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]}"
-                        response = client.models.generate_content(
-                            model="gemini-3.5-flash",
-                            contents=historia,
-                            config=types.GenerateContentConfig(
-                                system_instruction=pelna_instrukcja,
-                                temperature=0.8,
-                            ),
-                        )
-                        odpowiedz = response.text
-                        break
-                    except Exception as e:
-                        if "503" in str(e) and proba < 2:
-                            time.sleep(2)
-                        else:
-                            odpowiedz = f"❌ Chwilowy problem z serwerem Google ({e}). Spróbuj wysłać wiadomość jeszcze raz!"
-            st.markdown(odpowiedz)
-        aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
-        # === DODATEK 3.0: DZIAŁAJĄCY SAMOUCZEK + AUTOMATYCZNE STATYSTYKI.JSON ===
-import json
-from datetime import datetime, timedelta
-
-PLIK_STATYSTYK = "statystyki.json"
-
-def wczytaj_statystyki():
-    if not os.path.exists(PLIK_STATYSTYK):
-        startowe = {"wizyty": [], "zapytania": []}
-        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
-            json.dump(startowe, f, ensure_ascii=False, indent=2)
-        return startowe
-    try:
-        with open(PLIK_STATYSTYK, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {"wizyty": [], "zapytania": []}
-
-def zapisz_statystyki(dane):
-    try:
-        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
-            json.dump(dane, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-stats = wczytaj_statystyki()
-teraz_iso = datetime.now().isoformat()
-
-if "odnotowano_wizyte" not in st.session_state:
-    st.session_state.odnotowano_wizyte = True
-    stats["wizyty"].append(teraz_iso)
-    zapisz_statystyki(stats)
-
-if prompt_do_wyslania:
-    stats["zapytania"].append({"czas": teraz_iso, "tryb": wybrany_tryb})
-    zapisz_statystyki(stats)
-
-if "samouczek_etap" not in st.session_state:
-    st.session_state.samouczek_etap = 0
-KROKI_SAMOUCZKA = {
-    1: ("🎛️ Krok 1 z 3: Wybierz swój świat", "Po lewej stronie masz **5 kolorowych trybów** (Połączony, Formuła 1, Książki, Filmy, Muzyka). Każdy ma własny wygląd i osobną historię rozmowy!"),
-    2: ("🎙️ Krok 2 z 3: Ustaw styl i podpowiedzi", "W panelu bocznym zmienisz **Styl odpowiedzi JOHNY'ego**, a na środku wylosujesz **niepowtarzające się pomysły**."),
-    3: ("💬 Krok 3 z 3: Pytaj o wszystko!", "Wpisz dowolne pytanie na dole ekranu albo kliknij **🎲 Zaskocz mnie** w trybie Połączonym. Miłej zabawy!"),
-}
-
-if st.session_state.samouczek_etap == 0:
-    with st.container(border=True):
-        st.markdown("### 👋 Pierwszy raz w JOHNY AI?")
-        st.write("Zobacz szybki samouczek w 15 sekund, żeby poznać wszystkie funkcje!")
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.button("🚀 Pokaż samouczek", key="tut_start_btn", use_container_width=True):
-                st.session_state.samouczek_etap = 1
-                st.rerun()
-        with c2:
-            if st.button("⏭️ Pomiń", key="tut_skip_btn", use_container_width=True):
-                st.session_state.samouczek_etap = -1
-                st.rerun()
-
-elif st.session_state.samouczek_etap in (1, 2, 3):
-    etap = st.session_state.samouczek_etap
-    tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
-    with st.container(border=True):
-        st.subheader(tytul_k)
-        st.write(opis_k)
-        b1, b2 = st.columns(2)
-        with b1:
-            napis_dalej = "Dalej ➡️" if etap < 3 else "🎉 Zaczynamy!"
-            if st.button(napis_dalej, key=f"tut_next_btn_{etap}", use_container_width=True):
-                st.session_state.samouczek_etap = etap + 1 if etap < 3 else -1
-                st.rerun()
-        with b2:
-            if st.button("⏭️ Pomiń samouczek", key=f"tut_abort_btn_{etap}", use_container_width=True):
-                st.session_state.samouczek_etap = -1
-                st.rerun()
-
-with st.sidebar:
-    st.divider()
-    with st.expander("📊 Raporty (Tylko Admin)"):
-        pin = st.text_input("Podaj PIN admina:", type="password", key="admin_pin_box")
-        if pin == "1234":
-            okres = st.radio("Zakres raportu:", ["Tygodniowy (7 dni)", "Miesięczny (30 dni)", "Roczny (365 dni)"], key="raport_okres")
-            dni = 7 if "7" in okres else (30 if "30" in okres else 365)
-            granica = datetime.now() - timedelta(days=dni)
-
-            wizyty_okres = [w for w in stats["wizyty"] if datetime.fromisoformat(w) >= granica]
-            zapytania_okres = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica]
-
-            st.metric("👥 Liczba wejść", len(wizyty_okres))
-            st.metric("💬 Wysłane pytania", len(zapytania_okres))
-
-            if zapytania_okres:
-                zliczone = {}
-                for z in zapytania_okres:
-                    zliczone[z["tryb"]] = zliczone.get(z["tryb"], 0) + 1
-                najpopularniejszy = max(zliczone, key=zliczone.get)
-                st.success(f"🏆 Top kategoria: **{najpopularniejszy}** ({zliczone[najpopularniejszy]})")
-                st.bar_chart(zliczone)
-            else:
-                st.caption("Brak pytań w wybranym okresie.")
-
-# === DODATEK 4.0: OPTYMALIZACJA POD TELEFON (MOBILE VIEW) ===
-mobile_css = (
-    "<style>"
-    "[data-testid='stToolbarActions'] { display: none !important; }"
-    "@media (max-width: 768px) {"
-    "[data-testid='stMainBlockContainer'] { padding: 0.85rem 0.75rem !important; margin: 0.35rem !important; border-radius: 22px !important; }"
-    "[data-testid='stVerticalBlockBorderWrapper'] { padding: 0.5rem 0.75rem !important; border-radius: 20px !important; }"
-    "[data-testid='stChatMessage'] { max-width: 94% !important; padding: 0.85rem 1rem !important; border-radius: 24px !important; margin-bottom: 1.1rem !important; gap: 0.55rem !important; }"
-    "[data-testid='stChatMessage'] p { font-size: 0.96rem !important; line-height: 1.45 !important; }"
-    "[data-testid='stChatInput'] > div { border-radius: 24px !important; }"
-    "}"
-    "</style>"
-)
-st.markdown(mobile_css, unsafe_allow_html=True)
