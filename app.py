@@ -487,7 +487,6 @@ if st.session_state.zalogowany_user:
 if prompt_do_wyslania and stats["zapytania"]:
     stats["zapytania"][-1]["user"] = st.session_state.zalogowany_user or "gosc"
     zapisz_statystyki(stats)
-
 if st.session_state.zalogowany_user == ADMIN_LOGIN:
     with st.sidebar:
         st.divider()
