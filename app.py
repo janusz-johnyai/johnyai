@@ -437,39 +437,6 @@ with st.sidebar:
     st.divider()
     with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
         if st.session_state.zalogowany_user:
-            u = st.session_state.zalogowany_user
-            odznaka = "👑 (Admin)" if u == ADMIN_LOGIN else ""
-            st.success(f"Zalogowany: **{u}** {odznaka}")
-            if st.button("🚪 Wyloguj się", key="logout_btn", use_container_width=True):
-                st.session_state.zalogowany_user = None
-                st.session_state.historie_trybow = {t: [] for t in TRYBY}
-                st.rerun()
-        else:
-            akcja = st.radio("Wybierz:", ["Logowanie", "Rejestracja"], horizontal=True, key="auth_mode")
-            login = st.text_input("Login:", key="auth_login").strip().lower()
-            haslo = st.text_input("Hasło:", type="password", key="auth_pass")
-            if st.button("🚀 Zatwierdź", key="auth_submit", use_container_width=True):
-                if not login or not haslo:
-                    st.warning("Wpisz login i hasło!")
-                elif akcja == "Rejestracja":
-                    if login in konta:
-                        st.error("Taki login jest już zajęty!")
-                    else:
-                        konta[login] = {"haslo": zahaszuj(haslo), "historie": {t: [] for t in TRYBY}}
-                        zapisz_konta(konta)
-                        st.session_state.zalogowany_user = login
-                        st.session_state.historie_trybow = konta[login]["historie"]
-                        st.session_state.samouczek_etap = 1
-                        st.rerun()
-                else:
-                    if login in konta and konta[login]["haslo"] == zahaszuj(haslo):
-                        st.session_state.zalogowany_user = login
-                        st.session_state.historie_trybow = konta[login].get("historie", {t: [] for t in TRYBY})
-                        st.session_state.samouczek_etap = -1
-                        st.rerun()
-                    else:
-                        st.error("Błędny login lub hasło!")
-                        if st.session_state.zalogowany_user:
     u = st.session_state.zalogowany_user
     if u in konta and konta[u].get("historie") != st.session_state.historie_trybow:
         konta[u]["historie"] = st.session_state.historie_trybow
@@ -487,6 +454,7 @@ if st.session_state.zalogowany_user:
 if prompt_do_wyslania and stats["zapytania"]:
     stats["zapytania"][-1]["user"] = st.session_state.zalogowany_user or "gosc"
     zapisz_statystyki(stats)
+
 if st.session_state.zalogowany_user == ADMIN_LOGIN:
     with st.sidebar:
         st.divider()
