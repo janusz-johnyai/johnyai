@@ -268,9 +268,10 @@ with st.container(border=True):
     st.caption(styl["opis"])
 
 KROKI_SAMOUCZKA = {
-    1: ("🎛️ Krok 1 z 3: Wybierz swój świat", "Po lewej stronie masz **5 kolorowych trybów** (Połączony, Formuła 1, Książki, Filmy, Muzyka). Każdy ma własny wygląd i osobną historię rozmowy!"),
-    2: ("🎙️ Krok 2 z 3: Ustaw styl i podpowiedzi", "W panelu bocznym zmienisz **Styl odpowiedzi JOHNY'ego**, a na środku wylosujesz **niepowtarzające się pomysły**."),
-    3: ("💬 Krok 3 z 3: Pytaj o wszystko!", "Wpisz dowolne pytanie na dole ekranu albo kliknij **🎲 Zaskocz mnie** w trybie Połączonym. Miłej zabawy!"),
+    1: ("🎛️ Krok 1 z 4: Wybierz swój świat", "Po lewej stronie masz **5 kolorowych trybów** (Połączony, Formuła 1, Książki, Filmy, Muzyka). Każdy ma własny wygląd i osobną historię rozmowy!"),
+    2: ("👤 Krok 2 z 4: Załóż konto i zapisuj rozmowy", "W panelu po lewej w zakładce **Konto i Zapis Historii** możesz założyć własne konto, dzięki czemu wszystkie Twoje rozmowy w każdym trybie zapiszą się na później!"),
+    3: ("🎙️ Krok 3 z 4: Ustaw styl i podpowiedzi", "W panelu bocznym zmienisz **Styl odpowiedzi JOHNY'ego**, a na środku wylosujesz **niepowtarzające się pomysły**."),
+    4: ("💬 Krok 4 z 4: Pytaj o wszystko!", "Wpisz dowolne pytanie na dole ekranu albo kliknij **🎲 Zaskocz mnie** w trybie Połączonym. Miłej zabawy!"),
 }
 
 if st.session_state.samouczek_etap == 0:
@@ -286,7 +287,23 @@ if st.session_state.samouczek_etap == 0:
             if st.button("⏭️ Pomiń", key="tut_skip_btn", use_container_width=True):
                 st.session_state.samouczek_etap = -1
                 st.rerun()
-elif st.session_state.samouczek_etap in (1, 2, 3):
+elif st.session_state.samouczek_etap in (1, 2, 3, 4):
+    etap = st.session_state.samouczek_etap
+    tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
+    with st.container(border=True):
+        st.subheader(tytul_k)
+        st.write(opis_k)
+        b1, b2 = st.columns(2)
+        with b1:
+            napis_dalej = "Dalej ➡️" if etap < 4 else "🎉 Zaczynamy!"
+            if st.button(napis_dalej, key=f"tut_next_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = etap + 1 if etap < 4 else -1
+                st.rerun()
+        with b2:
+            if st.button("⏭️ Pomiń samouczek", key=f"tut_abort_btn_{etap}", use_container_width=True):
+                st.session_state.samouczek_etap = -1
+                st.rerun()
+
     etap = st.session_state.samouczek_etap
     tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
     with st.container(border=True):
@@ -352,7 +369,7 @@ if prompt_do_wyslania:
             with st.spinner("JOHNY myśli..."):
                 odpowiedz = None
                 ostatni_blad = ""
-                modele_do_uzycia = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]
+                modele_do_uzycia = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]
                 zasada_jezykowa = (
                     " Zawsze pisz perfekcyjną, poprawną polszczyzną bez literówek i dokładnie sprawdzaj pisownię "
                     "nazwisk, tytułów i zespołów. Jeśli użytkownik zrobi literówkę w swoim pytaniu, "
@@ -386,10 +403,11 @@ if prompt_do_wyslania:
                     odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
+        
 # === DODATEK 5.0: KONTA UŻYTKOWNIKÓW + RAPORTY Z ODDZIELENIEM ADMINA ===
 import hashlib
 
-ADMIN_LOGIN = "janusz"  # Wpisz tu swój login admina (małymi literami)
+ADMIN_LOGIN = "janusz"  # Zmień na swój login admina (małymi literami)
 PLIK_KONT = "konta.json"
 
 def zahaszuj(haslo: str) -> str:
@@ -415,7 +433,6 @@ if "zalogowany_user" not in st.session_state:
     st.session_state.zalogowany_user = None
 
 konta = wczytaj_konta()
-
 with st.sidebar:
     st.divider()
     with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
@@ -442,22 +459,22 @@ with st.sidebar:
                         zapisz_konta(konta)
                         st.session_state.zalogowany_user = login
                         st.session_state.historie_trybow = konta[login]["historie"]
+                        st.session_state.samouczek_etap = 1
                         st.rerun()
                 else:
                     if login in konta and konta[login]["haslo"] == zahaszuj(haslo):
                         st.session_state.zalogowany_user = login
                         st.session_state.historie_trybow = konta[login].get("historie", {t: [] for t in TRYBY})
+                        st.session_state.samouczek_etap = -1
                         st.rerun()
                     else:
                         st.error("Błędny login lub hasło!")
-# Zapis historii aktualnie zalogowanego konta
-if st.session_state.zalogowany_user:
+                        if st.session_state.zalogowany_user:
     u = st.session_state.zalogowany_user
     if u in konta and konta[u].get("historie") != st.session_state.historie_trybow:
         konta[u]["historie"] = st.session_state.historie_trybow
         zapisz_konta(konta)
 
-# Odnotowanie wejścia zalogowanego konta w statystykach
 if "logowania_kont" not in stats:
     stats["logowania_kont"] = []
 if st.session_state.zalogowany_user:
@@ -467,12 +484,10 @@ if st.session_state.zalogowany_user:
         stats["logowania_kont"].append({"czas": datetime.now().isoformat(), "user": st.session_state.zalogowany_user})
         zapisz_statystyki(stats)
 
-# Dopisanie autora pytania do ostatniego wpisu w statystykach
 if prompt_do_wyslania and stats["zapytania"]:
     stats["zapytania"][-1]["user"] = st.session_state.zalogowany_user or "gosc"
     zapisz_statystyki(stats)
 
-# Rozszerzony panel Raportów (widoczny od razu po zalogowaniu jako ADMIN_LOGIN)
 if st.session_state.zalogowany_user == ADMIN_LOGIN:
     with st.sidebar:
         st.divider()
@@ -481,7 +496,6 @@ if st.session_state.zalogowany_user == ADMIN_LOGIN:
             dni_pro = 7 if "7" in okres_pro else (30 if "30" in okres_pro else 365)
             granica_pro = datetime.now() - timedelta(days=dni_pro)
 
-            # 1. Statystyki INNYCH użytkowników (bez Twojego konta admina)
             logi_inni = [x for x in stats.get("logowania_kont", []) if datetime.fromisoformat(x["czas"]) >= granica_pro and x.get("user") != ADMIN_LOGIN]
             unikalne_konta = set(x["user"] for x in logi_inni)
             pytania_inni = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") != ADMIN_LOGIN]
@@ -499,7 +513,6 @@ if st.session_state.zalogowany_user == ADMIN_LOGIN:
                 st.info(f"🏆 Top tryb innych: **{top_inni}** ({zliczone_inni[top_inni]})")
                 st.bar_chart(zliczone_inni)
 
-            # 2. Oddzielna sekcja tylko z Twojego konta admina
             st.divider()
             pytania_admin = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") == ADMIN_LOGIN]
             st.caption(f"👑 Twoje konto ({ADMIN_LOGIN}):")
