@@ -437,7 +437,7 @@ with st.sidebar:
     st.divider()
     with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
         if st.session_state.zalogowany_user:
-    u = st.session_state.zalogowany_user
+            u = st.session_state.zalogowany_user
     if u in konta and konta[u].get("historie") != st.session_state.historie_trybow:
         konta[u]["historie"] = st.session_state.historie_trybow
         zapisz_konta(konta)
