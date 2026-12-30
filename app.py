@@ -3,6 +3,7 @@ import json
 import time
 import base64
 import random
+import hashlib
 from datetime import datetime, timedelta
 import streamlit as st
 from dotenv import load_dotenv
@@ -12,6 +13,10 @@ from google.genai import types
 load_dotenv()
 
 st.set_page_config(page_title="JOHNY AI", page_icon="ikona.jpg", layout="wide")
+
+ADMIN_LOGIN = "janusz"
+PLIK_KONT = "konta.json"
+PLIK_STATYSTYK = "statystyki.json"
 
 WZOR_GWIAZDKI = "url(\"data:image/svg+xml,%3Csvg xmlns='http://w3.org' width='90' height='90' viewBox='0 0 90 90'%3E%3Cpath d='M20 8 L22 18 L32 20 L22 22 L20 32 L18 22 L8 20 L18 18 Z' fill='%23FFD700' fill-opacity='0.14'/%3E%3Ccircle cx='65' cy='60' r='3' fill='%23FFD700' fill-opacity='0.16'/%3E%3C/svg%3E\")"
 WZOR_SZACHOWNICA = "url(\"data:image/svg+xml,%3Csvg xmlns='http://w3.org' width='80' height='80' viewBox='0 0 80 80'%3E%3Crect x='0' y='0' width='40' height='40' fill='%23E10600' fill-opacity='0.11'/%3E%3Crect x='40' y='40' width='40' height='40' fill='%23E10600' fill-opacity='0.11'/%3E%3C/svg%3E\")"
@@ -111,6 +116,25 @@ STYLE_ODPOWIEDZI = {
     "⚡ Krótko i na temat": "Odpowiadaj maksymalnie zwięźle, w konkretnych punktach, bez wstępów i lania wody.",
     "🕵️ Głęboka analiza": "Rozłóż temat szczegółowo na czynniki pierwsze, podaj kontekst, niuanse i przykłady.",
 }
+def zahaszuj(haslo: str) -> str:
+    return hashlib.sha256(haslo.encode("utf-8")).hexdigest()
+
+def wczytaj_json(sciezka, domyslne):
+    if os.path.exists(sciezka):
+        try:
+            with open(sciezka, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return domyslne
+
+def zapisz_json(sciezka, dane):
+    try:
+        with open(sciezka, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
 if "historie_trybow" not in st.session_state:
     st.session_state.historie_trybow = {t: [] for t in TRYBY}
 if "zuzyte_sugestie" not in st.session_state:
@@ -121,6 +145,16 @@ if "wybrany_tryb" not in st.session_state:
     st.session_state.wybrany_tryb = "Połączony"
 if "samouczek_etap" not in st.session_state:
     st.session_state.samouczek_etap = 0
+if "zalogowany_user" not in st.session_state:
+    st.session_state.zalogowany_user = None
+
+konta = wczytaj_json(PLIK_KONT, {})
+stats = wczytaj_json(PLIK_STATYSTYK, {"wizyty": [], "zapytania": [], "logowania_kont": []})
+
+if "odnotowano_wizyte" not in st.session_state:
+    st.session_state.odnotowano_wizyte = True
+    stats.setdefault("wizyty", []).append(datetime.now().isoformat())
+    zapisz_json(PLIK_STATYSTYK, stats)
 
 def odswiez_sugestie(tryb_nazwa):
     wszystkie = TRYBY[tryb_nazwa]["sugestie"]
@@ -132,37 +166,6 @@ def odswiez_sugestie(tryb_nazwa):
     nowe = random.sample(dostepne, 3)
     st.session_state.aktywne_sugestie[tryb_nazwa] = nowe
     st.session_state.zuzyte_sugestie[tryb_nazwa].extend(nowe)
-
-PLIK_STATYSTYK = "statystyki.json"
-
-def wczytaj_statystyki():
-    if not os.path.exists(PLIK_STATYSTYK):
-        startowe = {"wizyty": [], "zapytania": []}
-        try:
-            with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
-                json.dump(startowe, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
-        return startowe
-    try:
-        with open(PLIK_STATYSTYK, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {"wizyty": [], "zapytania": []}
-
-def zapisz_statystyki(dane):
-    try:
-        with open(PLIK_STATYSTYK, "w", encoding="utf-8") as f:
-            json.dump(dane, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-stats = wczytaj_statystyki()
-if "odnotowano_wizyte" not in st.session_state:
-    st.session_state.odnotowano_wizyte = True
-    stats["wizyty"].append(datetime.now().isoformat())
-    zapisz_statystyki(stats)
-
 if os.path.exists("ikona.jpg"):
     with open("ikona.jpg", "rb") as f:
         ikona_b64 = base64.b64encode(f.read()).decode()
@@ -197,25 +200,40 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    with st.expander("📊 Raporty (Tylko Admin)"):
-        pin = st.text_input("Podaj PIN admina:", type="password", key="admin_pin_box")
-        if pin == "1234":
-            okres = st.radio("Zakres raportu:", ["Tygodniowy (7 dni)", "Miesięczny (30 dni)", "Roczny (365 dni)"], key="raport_okres")
-            dni = 7 if "7" in okres else (30 if "30" in okres else 365)
-            granica = datetime.now() - timedelta(days=dni)
-            wizyty_okres = [w for w in stats["wizyty"] if datetime.fromisoformat(w) >= granica]
-            zapytania_okres = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica]
-            st.metric("👥 Liczba wejść", len(wizyty_okres))
-            st.metric("💬 Wysłane pytania", len(zapytania_okres))
-            if zapytania_okres:
-                zliczone = {}
-                for z in zapytania_okres:
-                    zliczone[z["tryb"]] = zliczone.get(z["tryb"], 0) + 1
-                najpopularniejszy = max(zliczone, key=zliczone.get)
-                st.success(f"🏆 Top kategoria: **{najpopularniejszy}** ({zliczone[najpopularniejszy]})")
-                st.bar_chart(zliczone)
-            else:
-                st.caption("Brak pytań w wybranym okresie.")
+    with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
+        if st.session_state.zalogowany_user:
+            u = st.session_state.zalogowany_user
+            odznaka = "👑 (Admin)" if u == ADMIN_LOGIN else ""
+            st.success(f"Zalogowany: **{u}** {odznaka}")
+            if st.button("🚪 Wyloguj się", key="logout_btn", use_container_width=True):
+                st.session_state.zalogowany_user = None
+                st.session_state.historie_trybow = {t: [] for t in TRYBY}
+                st.rerun()
+        else:
+            akcja = st.radio("Wybierz:", ["Logowanie", "Rejestracja"], horizontal=True, key="auth_mode")
+            login = st.text_input("Login:", key="auth_login").strip().lower()
+            haslo = st.text_input("Hasło:", type="password", key="auth_pass")
+            if st.button("🚀 Zatwierdź", key="auth_submit", use_container_width=True):
+                if not login or not haslo:
+                    st.warning("Wpisz login i hasło!")
+                elif akcja == "Rejestracja":
+                    if login in konta:
+                        st.error("Taki login jest już zajęty!")
+                    else:
+                        konta[login] = {"haslo": zahaszuj(haslo), "historie": {t: [] for t in TRYBY}}
+                        zapisz_json(PLIK_KONT, konta)
+                        st.session_state.zalogowany_user = login
+                        st.session_state.historie_trybow = konta[login]["historie"]
+                        st.session_state.samouczek_etap = 1
+                        st.rerun()
+                else:
+                    if login in konta and konta[login]["haslo"] == zahaszuj(haslo):
+                        st.session_state.zalogowany_user = login
+                        st.session_state.historie_trybow = konta[login].get("historie", {t: [] for t in TRYBY})
+                        st.session_state.samouczek_etap = -1
+                        st.rerun()
+                    else:
+                        st.error("Błędny login lub hasło!")
 wybrany_tryb = st.session_state.wybrany_tryb
 styl = TRYBY[wybrany_tryb]
 aktualne_wiadomosci = st.session_state.historie_trybow[wybrany_tryb]
@@ -304,30 +322,13 @@ elif st.session_state.samouczek_etap in (1, 2, 3, 4):
                 st.session_state.samouczek_etap = -1
                 st.rerun()
 
-    etap = st.session_state.samouczek_etap
-    tytul_k, opis_k = KROKI_SAMOUCZKA[etap]
-    with st.container(border=True):
-        st.subheader(tytul_k)
-        st.write(opis_k)
-        b1, b2 = st.columns(2)
-        with b1:
-            napis_dalej = "Dalej ➡️" if etap < 3 else "🎉 Zaczynamy!"
-            if st.button(napis_dalej, key=f"tut_next_btn_{etap}", use_container_width=True):
-                st.session_state.samouczek_etap = etap + 1 if etap < 3 else -1
-                st.rerun()
-        with b2:
-            if st.button("⏭️ Pomiń samouczek", key=f"tut_abort_btn_{etap}", use_container_width=True):
-                st.session_state.samouczek_etap = -1
-                st.rerun()
-
 prompt_do_wyslania = None
 
 col_a, col_b = st.columns([1, 1])
 with col_a:
     if wybrany_tryb == "Połączony":
         if st.button("🎲  Zaskocz mnie (Losowy Mix)", use_container_width=True):
-            pula = TRYBY["Połączony"]["sugestie"]
-            prompt_do_wyslania = random.choice(pula)
+            prompt_do_wyslania = random.choice(TRYBY["Połączony"]["sugestie"])
             odswiez_sugestie("Połączony")
 with col_b:
     if st.button("🔄  Inne podpowiedzi", use_container_width=True):
@@ -353,8 +354,9 @@ if wpisany_tekst:
     prompt_do_wyslania = wpisany_tekst
 
 if prompt_do_wyslania:
-    stats["zapytania"].append({"czas": datetime.now().isoformat(), "tryb": wybrany_tryb})
-    zapisz_statystyki(stats)
+    autor = st.session_state.zalogowany_user or "gosc"
+    stats.setdefault("zapytania", []).append({"czas": datetime.now().isoformat(), "tryb": wybrany_tryb, "user": autor})
+    zapisz_json(PLIK_STATYSTYK, stats)
 
     aktualne_wiadomosci.append({"role": "user", "content": prompt_do_wyslania})
     with st.chat_message("user"):
@@ -363,37 +365,20 @@ if prompt_do_wyslania:
     with st.chat_message("assistant", avatar=awatar_bota):
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
-            odpowiedz = "⚠️ Brakuje pliku `.env` z kluczem `GEMINI_API_KEY`!"
+            odpowiedz = "⚠️ Brakuje klucza `GEMINI_API_KEY`!"
             st.error(odpowiedz)
         else:
             with st.spinner("JOHNY myśli..."):
                 odpowiedz = None
                 ostatni_blad = ""
                 modele_do_uzycia = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]
-                zasada_jezykowa = (
-                    " Zawsze pisz perfekcyjną, poprawną polszczyzną bez literówek i dokładnie sprawdzaj pisownię "
-                    "nazwisk, tytułów i zespołów. Jeśli użytkownik zrobi literówkę w swoim pytaniu, "
-                    "bezbłędnie domyśl się, o co chodzi, bez wytykania błędu."
-                )
+                zasada_jezykowa = " Zawsze pisz perfekcyjną, poprawną polszczyzną bez literówek i dokładnie sprawdzaj pisownię nazwisk oraz tytułów. Jeśli użytkownik zrobi literówkę, domyśl się sensu bez wytykania błędu."
                 for model_nazwa in modele_do_uzycia:
                     try:
                         client = genai.Client(api_key=api_key)
-                        historia = [
-                            types.Content(
-                                role="user" if m["role"] == "user" else "model",
-                                parts=[types.Part.from_text(text=m["content"])],
-                            )
-                            for m in aktualne_wiadomosci
-                        ]
+                        historia = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part.from_text(text=m["content"])]) for m in aktualne_wiadomosci]
                         pelna_instrukcja = f"{styl['instrukcja']} {STYLE_ODPOWIEDZI[wybrany_vibe]} {zasada_jezykowa}"
-                        response = client.models.generate_content(
-                            model=model_nazwa,
-                            contents=historia,
-                            config=types.GenerateContentConfig(
-                                system_instruction=pelna_instrukcja,
-                                temperature=0.55,
-                            ),
-                        )
+                        response = client.models.generate_content(model=model_nazwa, contents=historia, config=types.GenerateContentConfig(system_instruction=pelna_instrukcja, temperature=0.55))
                         odpowiedz = response.text
                         break
                     except Exception as e:
@@ -403,86 +388,17 @@ if prompt_do_wyslania:
                     odpowiedz = f"❌ Chwilowy problem z serwerem Google ({ostatni_blad}). Spróbuj wysłać wiadomość jeszcze raz!"
             st.markdown(odpowiedz)
         aktualne_wiadomosci.append({"role": "assistant", "content": odpowiedz})
-        import hashlib
 
-ADMIN_LOGIN = "janusz"
-PLIK_KONT = "konta.json"
-
-def zahaszuj(haslo: str) -> str:
-    return hashlib.sha256(haslo.encode("utf-8")).hexdigest()
-
-def wczytaj_konta():
-    if os.path.exists(PLIK_KONT):
-        try:
-            with open(PLIK_KONT, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
-
-def zapisz_konta(dane):
-    try:
-        with open(PLIK_KONT, "w", encoding="utf-8") as f:
-            json.dump(dane, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-if "zalogowany_user" not in st.session_state:
-    st.session_state.zalogowany_user = None
-
-konta = wczytaj_konta()
-
-        
-# === DODATEK 5.0: KONTA UŻYTKOWNIKÓW + RAPORTY Z ODDZIELENIEM ADMINA ===
-import hashlib
-
-ADMIN_LOGIN = "janusz"  # Zmień na swój login admina (małymi literami)
-PLIK_KONT = "konta.json"
-
-def zahaszuj(haslo: str) -> str:
-    return hashlib.sha256(haslo.encode("utf-8")).hexdigest()
-
-def wczytaj_konta():
-    if os.path.exists(PLIK_KONT):
-        try:
-            with open(PLIK_KONT, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
-
-def zapisz_konta(dane):
-    try:
-        with open(PLIK_KONT, "w", encoding="utf-8") as f:
-            json.dump(dane, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-if "zalogowany_user" not in st.session_state:
-    st.session_state.zalogowany_user = None
-
-konta = wczytaj_konta()
-with st.sidebar:
-    st.divider()
-    with st.expander("👤 Konto i Zapis Historii", expanded=(st.session_state.zalogowany_user is None)):
-        if st.session_state.zalogowany_user:
-            u = st.session_state.zalogowany_user
+if st.session_state.zalogowany_user:
+    u = st.session_state.zalogowany_user
     if u in konta and konta[u].get("historie") != st.session_state.historie_trybow:
         konta[u]["historie"] = st.session_state.historie_trybow
-        zapisz_konta(konta)
-
-if "logowania_kont" not in stats:
-    stats["logowania_kont"] = []
-if st.session_state.zalogowany_user:
-    klucz_sesji = f"odnotowano_konto_{st.session_state.zalogowany_user}"
+        zapisz_json(PLIK_KONT, konta)
+    klucz_sesji = f"odnotowano_konto_{u}"
     if klucz_sesji not in st.session_state:
         st.session_state[klucz_sesji] = True
-        stats["logowania_kont"].append({"czas": datetime.now().isoformat(), "user": st.session_state.zalogowany_user})
-        zapisz_statystyki(stats)
-
-if prompt_do_wyslania and stats["zapytania"]:
-    stats["zapytania"][-1]["user"] = st.session_state.zalogowany_user or "gosc"
-    zapisz_statystyki(stats)
+        stats.setdefault("logowania_kont", []).append({"czas": datetime.now().isoformat(), "user": u})
+        zapisz_json(PLIK_STATYSTYK, stats)
 
 if st.session_state.zalogowany_user == ADMIN_LOGIN:
     with st.sidebar:
@@ -491,30 +407,17 @@ if st.session_state.zalogowany_user == ADMIN_LOGIN:
             okres_pro = st.radio("Okres:", ["7 dni", "30 dni", "365 dni"], horizontal=True, key="raport_pro_okres")
             dni_pro = 7 if "7" in okres_pro else (30 if "30" in okres_pro else 365)
             granica_pro = datetime.now() - timedelta(days=dni_pro)
-
             logi_inni = [x for x in stats.get("logowania_kont", []) if datetime.fromisoformat(x["czas"]) >= granica_pro and x.get("user") != ADMIN_LOGIN]
-            unikalne_konta = set(x["user"] for x in logi_inni)
-            pytania_inni = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") != ADMIN_LOGIN]
-
-            st.caption("👥 Pozostali użytkownicy (bez Ciebie):")
+            pytania_inni = [z for z in stats.get("zapytania", []) if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") != ADMIN_LOGIN]
             c1, c2 = st.columns(2)
-            c1.metric("🧑‍💻 Wchodzące konta", len(unikalne_konta))
+            c1.metric("🧑‍💻 Wchodzące konta", len(set(x["user"] for x in logi_inni)))
             c2.metric("💬 Ich pytania", len(pytania_inni))
-
             if pytania_inni:
-                zliczone_inni = {}
+                z_inni = {}
                 for z in pytania_inni:
-                    zliczone_inni[z["tryb"]] = zliczone_inni.get(z["tryb"], 0) + 1
-                top_inni = max(zliczone_inni, key=zliczone_inni.get)
-                st.info(f"🏆 Top tryb innych: **{top_inni}** ({zliczone_inni[top_inni]})")
-                st.bar_chart(zliczone_inni)
-
+                    z_inni[z["tryb"]] = z_inni.get(z["tryb"], 0) + 1
+                st.info(f"🏆 Top innych: **{max(z_inni, key=z_inni.get)}**")
+                st.bar_chart(z_inni)
             st.divider()
-            pytania_admin = [z for z in stats["zapytania"] if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") == ADMIN_LOGIN]
-            st.caption(f"👑 Twoje konto ({ADMIN_LOGIN}):")
-            st.metric("💬 Twoje pytania", len(pytania_admin))
-            if pytania_admin:
-                zliczone_adm = {}
-                for z in pytania_admin:
-                    zliczone_adm[z["tryb"]] = zliczone_adm.get(z["tryb"], 0) + 1
-                st.bar_chart(zliczone_adm)
+            pytania_adm = [z for z in stats.get("zapytania", []) if datetime.fromisoformat(z["czas"]) >= granica_pro and z.get("user") == ADMIN_LOGIN]
+            st.metric(f"👑 Twoje pytania ({ADMIN_LOGIN})", len(pytania_adm))
