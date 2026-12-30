@@ -248,7 +248,7 @@ if prompt_do_wyslania:
             with st.spinner("JOHNY myśli..."):
                 import time
                 odpowiedz = None
-                            with st.spinner("JOHNY myśli..."):
+                with st.spinner("JOHNY myśli..."):
                 import time
                 odpowiedz = None
                 modele_do_uzycia = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]
